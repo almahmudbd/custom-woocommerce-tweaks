@@ -17,7 +17,7 @@ function conditionally_disable_cod_for_courier($available_gateways)
                 'advanced_flat_rate_shipping:18800', // Courier
                 'advanced_flat_rate_shipping:22159', // Post Office
             );
-            $cod_payment_method_id = 'jetpack_custom_gateway_2'; // COD payment method ID.
+            $cod_payment_method_id = 'bd_partial_cod'; // COD payment method ID.
 
             if (in_array($chosen_shipping, $no_cod_shipping_method_ids, true) && isset($available_gateways[$cod_payment_method_id])) {
                 unset($available_gateways[$cod_payment_method_id]);
@@ -62,20 +62,18 @@ function custom_wa_phone_link_section($order)
 
     // Ensure the phone number is in Bangladeshi format
     if (preg_match('/^01[0-9]{9}$/', $digits)) {
-        $digits = '+88' . $digits; // Add country code for Bangladeshi numbers
+        $digits = '+88' . $digits;
     }
     elseif (preg_match('/^8801[0-9]{9}$/', $digits)) {
-        $digits = '+' . $digits; // Ensure proper international format
+        $digits = '+' . $digits;
     }
     else {
         // If the number is not valid for Bangladesh, stop processing
         return;
     }
 
-    // Generate the WhatsApp link
+    // Generate and show the WhatsApp link
     $wa_link = 'https://wa.me/' . preg_replace('/[^0-9]/', '', $digits);
-
-    // Display only the WhatsApp section below the phone number
     echo '<p><strong>WhatsApp:</strong> <br/> <a href="' . esc_url($wa_link) . '" target="_blank" style="color:#2271b1;text-decoration:underline;">' . esc_html($digits) . '</a></p>';
 }
 /**
@@ -104,14 +102,14 @@ function validate_woocommerce_billing_phone_digits()
             $digits = preg_replace('/\D/', '', $billing_phone);
 
             if (strlen($digits) !== 11) {
-                wc_add_notice('ফোন নম্বর অবশ্যই ১১ ডিজিটের হতে হবে। (Phone number must be 11 digits)', 'error');
+                wc_add_notice('ফোন নম্বর অবশ্যই ১১ ডিজিটের হতে হবে। (01700000123 এরকম)', 'error');
             }
         }
     }
 }
 
 /**
- * Apply 0.5% discount for Bank Payment
+ * Apply 1% discount for Bank Payment
  */
 add_action('woocommerce_cart_calculate_fees', 'apply_bank_payment_discount', 20, 1);
 function apply_bank_payment_discount($cart)
@@ -128,12 +126,12 @@ function apply_bank_payment_discount($cart)
 
     // Mange Bank payment discount
     if ($chosen_payment_method === 'jetpack_custom_gateway_3') {
-        // Calculate 0.5% discount based on cart subtotal
-        $discount_percentage = 0.5;
+        // Calculate 1% discount based on cart subtotal
+        $discount_percentage = 1;
         $discount_amount = ($cart->subtotal * $discount_percentage) / 100;
 
         if ($discount_amount > 0) {
-            $cart->add_fee(__('Bank Payment Discount (0.5%)', 'woocommerce'), -$discount_amount, true);
+            $cart->add_fee(__('Bank Payment Discount (1%)', 'woocommerce'), -$discount_amount, true);
         }
     }
 }

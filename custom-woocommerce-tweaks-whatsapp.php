@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /* =======  CONFIGURATION & TEXTS  ======== */
 
 if ( ! defined( 'CWT_WA_PHONE' ) ) {
-	define( 'CWT_WA_PHONE', '8801312345678' ); // WhatsApp ফোন নম্বর (যেমন: 88013...)
+	define( 'CWT_WA_PHONE', '8801312000000' ); // WhatsApp ফোন নম্বর (যেমন: 88013...)
 }
 
 // 1. Single Product Page Button

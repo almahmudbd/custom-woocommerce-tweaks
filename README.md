@@ -20,8 +20,8 @@ All features are individually toggleable from **WooCommerce > Tweaks Settings**.
 5. **Phone Number Validation (11 Digits)**  
    Blocks checkout unless the billing phone contains exactly 11 digits.
 
-6. **Bank Payment Discount (0.5%)**  
-   Applies a 0.5% cart discount when the Bank Payment gateway is selected, and refreshes the checkout totals on payment method change.
+6. **Bank Payment Discount (1%)**  
+   Applies a 1% cart discount when the Bank Payment gateway is selected, and refreshes the checkout totals on payment method change.
 
 7. **Disable Cart Page**  
    Redirects the standalone cart page to checkout.

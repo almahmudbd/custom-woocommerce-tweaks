@@ -15,6 +15,18 @@ function custom_woocommerce_tweaks_add_settings_page() {
 }
 
 /**
+ * Enqueue jQuery UI sortable for drag-to-reorder on the checkout fields tab.
+ */
+add_action( 'admin_enqueue_scripts', 'custom_woocommerce_tweaks_enqueue_sortable' );
+function custom_woocommerce_tweaks_enqueue_sortable( $hook_suffix ) {
+    if ( $hook_suffix !== 'woocommerce_page_custom-woocommerce-tweaks-settings' ) {
+        return;
+    }
+    wp_enqueue_script( 'jquery-ui-sortable' );
+    wp_enqueue_style( 'dashicons' );
+}
+
+/**
  * Render the settings page
  */
 function custom_woocommerce_tweaks_settings_page() {
@@ -24,30 +36,42 @@ function custom_woocommerce_tweaks_settings_page() {
     if ( $_SERVER['REQUEST_METHOD'] === 'POST' ) {
         // Verify intent/nonce if available or handle tab-specific saves
         if ( isset( $_POST['cwt_settings_tab'] ) && $_POST['cwt_settings_tab'] === 'checkout_fields' ) {
-            // Save Checkout Fields Customizer settings
-            $enable_customizer = isset( $_POST['cwt_enable_checkout_fields_customizer'] ) ? 'yes' : 'no';
-            update_option( 'cwt_enable_checkout_fields_customizer', $enable_customizer );
+            // Reset all checkout field customizations to defaults.
+            if ( isset( $_POST['cwt_reset_checkout_fields'] ) ) {
+                delete_option( 'cwt_checkout_fields_settings' );
+                echo '<div class="updated"><p>' . esc_html__( 'Checkout field customizations reset to defaults.', 'custom-woocommerce-tweaks' ) . '</p></div>';
+            } else {
+                // Save Checkout Fields Customizer settings
+                $enable_customizer = isset( $_POST['cwt_enable_checkout_fields_customizer'] ) ? 'yes' : 'no';
+                update_option( 'cwt_enable_checkout_fields_customizer', $enable_customizer );
 
-            $posted_fields = isset( $_POST['cwt_fields'] ) && is_array( $_POST['cwt_fields'] ) ? $_POST['cwt_fields'] : array();
-            $definitions   = function_exists( 'cwt_get_checkout_field_definitions' ) ? cwt_get_checkout_field_definitions() : array();
-            $clean_settings = array();
+                $posted_fields = isset( $_POST['cwt_fields'] ) && is_array( $_POST['cwt_fields'] ) ? $_POST['cwt_fields'] : array();
+                $definitions   = function_exists( 'cwt_get_checkout_field_definitions' ) ? cwt_get_checkout_field_definitions() : array();
+                $clean_settings = array();
 
-            foreach ( $definitions as $sec_key => $sec_data ) {
-                foreach ( $sec_data['fields'] as $field_key => $default_info ) {
-                    $field_post = isset( $posted_fields[ $field_key ] ) ? $posted_fields[ $field_key ] : array();
+                foreach ( $definitions as $sec_key => $sec_data ) {
+                    foreach ( $sec_data['fields'] as $field_key => $default_info ) {
+                        $field_post = isset( $posted_fields[ $field_key ] ) ? $posted_fields[ $field_key ] : array();
 
-                    $clean_settings[ $field_key ] = array(
-                        'enabled'     => isset( $field_post['enabled'] ) ? 1 : 0,
-                        'required'    => isset( $field_post['required'] ) && in_array( $field_post['required'], array( 'default', 'yes', 'no' ), true ) ? $field_post['required'] : 'default',
-                        'label'       => isset( $field_post['label'] ) ? sanitize_text_field( wp_unslash( $field_post['label'] ) ) : '',
-                        'placeholder' => isset( $field_post['placeholder'] ) ? sanitize_text_field( wp_unslash( $field_post['placeholder'] ) ) : '',
-                        'description' => isset( $field_post['description'] ) ? sanitize_text_field( wp_unslash( $field_post['description'] ) ) : '',
-                    );
+                        $position = isset( $field_post['position'] ) && in_array( $field_post['position'], array( 'form-row-first', 'form-row-wide', 'form-row-last' ), true )
+                            ? $field_post['position']
+                            : '';
+
+                        $clean_settings[ $field_key ] = array(
+                            'enabled'     => isset( $field_post['enabled'] ) ? 1 : 0,
+                            'required'    => isset( $field_post['required'] ) && in_array( $field_post['required'], array( 'default', 'yes', 'no' ), true ) ? $field_post['required'] : 'default',
+                            'label'       => isset( $field_post['label'] ) ? sanitize_text_field( wp_unslash( $field_post['label'] ) ) : '',
+                            'placeholder' => isset( $field_post['placeholder'] ) ? sanitize_text_field( wp_unslash( $field_post['placeholder'] ) ) : '',
+                            'description' => isset( $field_post['description'] ) ? sanitize_text_field( wp_unslash( $field_post['description'] ) ) : '',
+                            'position'    => $position,
+                            'priority'    => isset( $field_post['priority'] ) ? max( 0, (int) $field_post['priority'] ) : 0,
+                        );
+                    }
                 }
-            }
 
-            update_option( 'cwt_checkout_fields_settings', $clean_settings );
-            echo '<div class="updated"><p>Checkout fields settings saved successfully!</p></div>';
+                update_option( 'cwt_checkout_fields_settings', $clean_settings );
+                echo '<div class="updated"><p>Checkout fields settings saved successfully!</p></div>';
+            }
         } else {
             // Save General Tweaks settings (also handles WhatsApp button toggles).
             update_option( 'disable_cod_for_courier', isset( $_POST['disable_cod_for_courier'] ) ? 'yes' : 'no' );
@@ -174,14 +198,6 @@ function custom_woocommerce_tweaks_settings_page() {
                             <label for="validate_mobile_number_setting">Ensure billing phone is exactly 11 digits during checkout</label>
                         </td>
                     </tr>
-                    <!-- Option to enable bank payment discount -->
-                    <tr valign="top">
-                        <th scope="row">Enable Bank Payment Discount (0.5%)</th>
-                        <td>
-                            <input type="checkbox" name="enable_bank_payment_discount" <?php checked( $enable_bank_payment_discount, 'yes' ); ?> />
-                            <label for="enable_bank_payment_discount">Add 0.5% discount when Bank Payment selected</label>
-                        </td>
-                    </tr>
                     <!-- Option to disable the cart page -->
                     <tr valign="top">
                         <th scope="row">Disable Cart Page</th>
@@ -204,6 +220,14 @@ function custom_woocommerce_tweaks_settings_page() {
                         <td>
                             <input type="checkbox" name="restrict_email_domains_setting" <?php checked( $restrict_email_domains_setting, 'yes' ); ?> />
                             <label for="restrict_email_domains_setting">Only allow registration with gmail, yahoo, hotmail or outlook addresses</label>
+                        </td>
+                    </tr>
+                    <!-- Option to enable bank payment discount -->
+                    <tr valign="top">
+                        <th scope="row">Enable Bank Payment Discount (1%)</th>
+                        <td>
+                            <input type="checkbox" name="enable_bank_payment_discount" <?php checked( $enable_bank_payment_discount, 'yes' ); ?> />
+                            <label for="enable_bank_payment_discount">Add 1% discount when Bank Payment selected</label>
                         </td>
                     </tr>
                 </table>
@@ -254,6 +278,32 @@ function custom_woocommerce_tweaks_settings_page() {
                     width: 100%;
                     box-sizing: border-box;
                 }
+                .cwt-fields-table select {
+                    width: 100%;
+                    box-sizing: border-box;
+                }
+                .cwt-drag-cell {
+                    cursor: move;
+                    text-align: center;
+                    color: #50575e;
+                    width: 32px;
+                }
+                .cwt-drag-cell .dashicons {
+                    font-size: 20px;
+                    line-height: 1;
+                }
+                .cwt-sortable-placeholder {
+                    background: #f0f6fc;
+                    outline: 1px dashed #2271b1;
+                    height: 50px;
+                }
+                .cwt-fields-table tbody tr {
+                    transition: background-color .15s ease;
+                }
+                .cwt-fields-table tbody tr.ui-sortable-helper {
+                    background: #fff;
+                    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+                }
             </style>
 
             <form method="post" action="?page=custom-woocommerce-tweaks-settings&tab=checkout_fields">
@@ -265,33 +315,49 @@ function custom_woocommerce_tweaks_settings_page() {
                         <?php esc_html_e( 'Enable Checkout Fields Customizer', 'custom-woocommerce-tweaks' ); ?>
                     </label>
                     <p class="description" style="margin-top: 5px;">
-                        <?php esc_html_e( 'Turn this tweak on to customize labels, placeholders, notes (descriptions), and enable or disable fields in the checkout form.', 'custom-woocommerce-tweaks' ); ?>
+                        <?php esc_html_e( 'Turn this tweak on to customize labels, placeholders, notes (descriptions), enable or disable fields, set their position (Left/Wide/Right), and drag to reorder.', 'custom-woocommerce-tweaks' ); ?>
                     </p>
                 </div>
 
-                <?php foreach ( $checkout_field_definitions as $section_key => $section_data ) : ?>
+                <?php foreach ( $checkout_field_definitions as $section_key => $section_data ) :
+                    $section_fields = isset( $section_data['fields'] ) ? $section_data['fields'] : array();
+                    if ( function_exists( 'cwt_sort_fields_by_priority' ) ) {
+                        $section_fields = cwt_sort_fields_by_priority( $section_fields, $checkout_field_settings );
+                    }
+                ?>
                     <h3 class="cwt-section-title"><?php echo esc_html( $section_data['title'] ); ?></h3>
                     <table class="cwt-fields-table">
                         <thead>
                             <tr>
-                                <th style="width: 20%;"><?php esc_html_e( 'Field', 'custom-woocommerce-tweaks' ); ?></th>
-                                <th style="width: 8%; text-align: center;"><?php esc_html_e( 'Enabled', 'custom-woocommerce-tweaks' ); ?></th>
-                                <th style="width: 12%;"><?php esc_html_e( 'Required', 'custom-woocommerce-tweaks' ); ?></th>
-                                <th style="width: 20%;"><?php esc_html_e( 'Custom Label', 'custom-woocommerce-tweaks' ); ?></th>
-                                <th style="width: 20%;"><?php esc_html_e( 'Custom Placeholder', 'custom-woocommerce-tweaks' ); ?></th>
-                                <th style="width: 20%;"><?php esc_html_e( 'Custom Note / Description', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 4%;">&nbsp;</th>
+                                <th style="width: 16%;"><?php esc_html_e( 'Field', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 7%; text-align: center;"><?php esc_html_e( 'Enabled', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 10%;"><?php esc_html_e( 'Required', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 11%;"><?php esc_html_e( 'Position', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 17%;"><?php esc_html_e( 'Custom Label', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 17%;"><?php esc_html_e( 'Custom Placeholder', 'custom-woocommerce-tweaks' ); ?></th>
+                                <th style="width: 18%;"><?php esc_html_e( 'Custom Note / Description', 'custom-woocommerce-tweaks' ); ?></th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ( $section_data['fields'] as $field_key => $default_info ) :
+                            <?php $row_index = 0; foreach ( $section_fields as $field_key => $default_info ) :
+                                $row_index++;
                                 $field_conf = isset( $checkout_field_settings[ $field_key ] ) ? $checkout_field_settings[ $field_key ] : array();
                                 $is_enabled  = isset( $field_conf['enabled'] ) ? (int) $field_conf['enabled'] : 1;
                                 $required    = isset( $field_conf['required'] ) ? $field_conf['required'] : 'default';
                                 $label       = isset( $field_conf['label'] ) ? $field_conf['label'] : '';
                                 $placeholder = isset( $field_conf['placeholder'] ) ? $field_conf['placeholder'] : '';
                                 $description = isset( $field_conf['description'] ) ? $field_conf['description'] : '';
+                                $position    = isset( $field_conf['position'] ) ? $field_conf['position'] : '';
+                                $priority    = isset( $field_conf['priority'] ) && (int) $field_conf['priority'] > 0
+                                    ? (int) $field_conf['priority']
+                                    : ( $row_index * 10 );
                             ?>
                                 <tr class="<?php echo ! $is_enabled ? 'cwt-row-disabled' : ''; ?>">
+                                    <td class="cwt-drag-cell" title="<?php esc_attr_e( 'Drag to reorder', 'custom-woocommerce-tweaks' ); ?>">
+                                        <span class="dashicons dashicons-menu" aria-hidden="true"></span>
+                                        <input type="hidden" name="cwt_fields[<?php echo esc_attr( $field_key ); ?>][priority]" class="cwt-priority-input" value="<?php echo esc_attr( $priority ); ?>" />
+                                    </td>
                                     <td>
                                         <strong><?php echo esc_html( $default_info['label'] ); ?></strong>
                                         <br/>
@@ -311,6 +377,14 @@ function custom_woocommerce_tweaks_settings_page() {
                                             </option>
                                             <option value="yes" <?php selected( $required, 'yes' ); ?>><?php esc_html_e( 'Required', 'custom-woocommerce-tweaks' ); ?></option>
                                             <option value="no" <?php selected( $required, 'no' ); ?>><?php esc_html_e( 'Optional', 'custom-woocommerce-tweaks' ); ?></option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select name="cwt_fields[<?php echo esc_attr( $field_key ); ?>][position]">
+                                            <option value="" <?php selected( $position, '' ); ?>><?php esc_html_e( 'Default', 'custom-woocommerce-tweaks' ); ?></option>
+                                            <option value="form-row-first" <?php selected( $position, 'form-row-first' ); ?>><?php esc_html_e( 'Left', 'custom-woocommerce-tweaks' ); ?></option>
+                                            <option value="form-row-wide" <?php selected( $position, 'form-row-wide' ); ?>><?php esc_html_e( 'Wide', 'custom-woocommerce-tweaks' ); ?></option>
+                                            <option value="form-row-last" <?php selected( $position, 'form-row-last' ); ?>><?php esc_html_e( 'Right', 'custom-woocommerce-tweaks' ); ?></option>
                                         </select>
                                     </td>
                                     <td>
@@ -337,7 +411,16 @@ function custom_woocommerce_tweaks_settings_page() {
                     </table>
                 <?php endforeach; ?>
 
-                <?php submit_button( __( 'Save Checkout Fields Settings', 'custom-woocommerce-tweaks' ) ); ?>
+                <p class="submit" style="display: flex; gap: 8px; align-items: center;">
+                    <?php submit_button( __( 'Save Checkout Fields Settings', 'custom-woocommerce-tweaks' ), 'primary', 'cwt_save_checkout_fields', false ); ?>
+                    <button type="submit"
+                            name="cwt_reset_checkout_fields"
+                            value="1"
+                            class="button button-secondary"
+                            onclick="return confirm('<?php echo esc_js( __( 'Reset all checkout field customizations to defaults?', 'custom-woocommerce-tweaks' ) ); ?>');">
+                        <?php esc_html_e( 'Reset to defaults', 'custom-woocommerce-tweaks' ); ?>
+                    </button>
+                </p>
             </form>
 
             <script>
@@ -353,6 +436,27 @@ function custom_woocommerce_tweaks_settings_page() {
                             }
                         });
                     });
+                    if (window.jQuery && jQuery.fn.sortable) {
+                        jQuery('table.cwt-fields-table tbody').sortable({
+                            handle: '.cwt-drag-cell',
+                            axis: 'y',
+                            placeholder: 'cwt-sortable-placeholder',
+                            helper: function(e, tr){
+                                var $originals = tr.children();
+                                var $helper = tr.clone();
+                                $helper.children().each(function(idx){
+                                    jQuery(this).width($originals.eq(idx).width());
+                                });
+                                return $helper;
+                            },
+                            update: function() {
+                                var $rows = jQuery(this).children('tr');
+                                $rows.each(function(idx){
+                                    jQuery(this).find('.cwt-priority-input').val((idx + 1) * 10);
+                                });
+                            }
+                        });
+                    }
                 });
             </script>
         <?php endif; ?>

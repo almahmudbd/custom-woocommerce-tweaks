@@ -123,6 +123,37 @@ function cwt_get_checkout_field_definitions() {
 }
 
 /**
+ * WC position classes we strip/replace when applying user position setting.
+ */
+function cwt_get_position_classes() {
+    return array( 'form-row-first', 'form-row-wide', 'form-row-last' );
+}
+
+/**
+ * Sort a section's field definitions by stored priority, keeping unsaved fields last.
+ *
+ * @param array $fields   Associative array of field_key => default_info.
+ * @param array $settings Saved settings keyed by field_key.
+ * @return array
+ */
+function cwt_sort_fields_by_priority( $fields, $settings ) {
+    if ( empty( $fields ) || ! is_array( $fields ) ) {
+        return $fields;
+    }
+    $keys = array_keys( $fields );
+    usort( $keys, function ( $ka, $kb ) use ( $settings ) {
+        $pa = isset( $settings[ $ka ]['priority'] ) ? (int) $settings[ $ka ]['priority'] : PHP_INT_MAX;
+        $pb = isset( $settings[ $kb ]['priority'] ) ? (int) $settings[ $kb ]['priority'] : PHP_INT_MAX;
+        return $pa - $pb;
+    } );
+    $sorted = array();
+    foreach ( $keys as $k ) {
+        $sorted[ $k ] = $fields[ $k ];
+    }
+    return $sorted;
+}
+
+/**
  * Get current saved settings for checkout fields.
  *
  * @return array
@@ -190,6 +221,19 @@ function cwt_custom_override_checkout_fields( $fields ) {
             if ( isset( $field_settings['required'] ) && $field_settings['required'] !== 'default' ) {
                 $fields[ $section ][ $field_key ]['required'] = ( $field_settings['required'] === 'yes' );
             }
+
+            // Custom Priority (drag-reorder)
+            if ( isset( $field_settings['priority'] ) && (int) $field_settings['priority'] > 0 ) {
+                $fields[ $section ][ $field_key ]['priority'] = (int) $field_settings['priority'];
+            }
+
+            // Custom Position (form-row-first/wide/last)
+            if ( ! empty( $field_settings['position'] ) && in_array( $field_settings['position'], cwt_get_position_classes(), true ) ) {
+                $existing = isset( $fields[ $section ][ $field_key ]['class'] ) ? (array) $fields[ $section ][ $field_key ]['class'] : array();
+                $existing = array_values( array_diff( $existing, cwt_get_position_classes() ) );
+                $existing[] = $field_settings['position'];
+                $fields[ $section ][ $field_key ]['class'] = $existing;
+            }
         }
     }
 
@@ -252,6 +296,13 @@ function cwt_custom_override_default_address_fields( $fields ) {
         if ( isset( $conf['description'] ) && trim( $conf['description'] ) !== '' ) {
             $fields[ $key ]['description'] = sanitize_text_field( $conf['description'] );
         }
+
+        if ( ! empty( $conf['position'] ) && in_array( $conf['position'], cwt_get_position_classes(), true ) ) {
+            $existing = isset( $fields[ $key ]['class'] ) ? (array) $fields[ $key ]['class'] : array();
+            $existing = array_values( array_diff( $existing, cwt_get_position_classes() ) );
+            $existing[] = $conf['position'];
+            $fields[ $key ]['class'] = $existing;
+        }
     }
 
     return $fields;
@@ -272,4 +323,66 @@ function cwt_conditionally_disable_order_notes_section( $enabled ) {
     }
 
     return $enabled;
+}
+
+/**
+ * Re-apply custom labels after page load and on country change.
+ *
+ * WC core's address-i18n.js rewrites field labels from country locale on
+ * `country_to_state_changing`, which causes a flash of the default label for
+ * fields like phone. We push our custom label back in via this hook.
+ */
+add_action( 'wp_footer', 'cwt_checkout_reapply_custom_labels' );
+function cwt_checkout_reapply_custom_labels() {
+    if ( ! is_checkout() ) {
+        return;
+    }
+    if ( get_option( 'cwt_enable_checkout_fields_customizer', 'no' ) !== 'yes' ) {
+        return;
+    }
+
+    $settings = cwt_get_checkout_fields_settings();
+    $labels   = array();
+    foreach ( $settings as $field_key => $conf ) {
+        if ( ! empty( $conf['label'] ) && trim( $conf['label'] ) !== '' ) {
+            $labels[ $field_key ] = $conf['label'];
+        }
+    }
+    if ( empty( $labels ) ) {
+        return;
+    }
+
+    ?>
+    <script>
+    (function(){
+        var labels = <?php echo wp_json_encode( $labels ); ?>;
+        function applyLabels(root){
+            root = root || document;
+            Object.keys(labels).forEach(function(name){
+                var input = root.querySelector('[name="' + name + '"]');
+                if (!input) return;
+                var row = input.closest('.form-row');
+                if (!row) return;
+                var lbl = row.querySelector('label');
+                if (!lbl) return;
+                // Preserve any existing required abbr / optional span
+                var requiredNode = lbl.querySelector('abbr.required, .required');
+                var optionalNode = lbl.querySelector('.optional');
+                lbl.textContent = ' ' + labels[name] + ' ';
+                if (requiredNode) lbl.appendChild(requiredNode);
+                if (optionalNode) lbl.appendChild(optionalNode);
+            });
+        }
+        applyLabels();
+        if (window.jQuery) {
+            jQuery(document).on('country_to_state_changing', function(e, country, wrapper){
+                applyLabels(wrapper && wrapper.length ? wrapper.get(0) : document);
+            });
+            jQuery(document.body).on('updated_checkout', function(){
+                applyLabels();
+            });
+        }
+    })();
+    </script>
+    <?php
 }
