@@ -35,9 +35,24 @@
 
 	var $productBtn = $( '#wcwa-product-button' );
 	if ( $productBtn.length ) {
-		var parentName = String( $productBtn.data( 'wcwa-name' ) || '' );
-		var parentUrl  = String( $productBtn.data( 'wcwa-url' ) || '' );
-		var template   = String( data.productTemplate || 'আসসালামু আলাইকুম, আমি এই পণ্যটি অর্ডার করতে চাচ্ছি। \n"{name}"\n{url}' );
+		var parentName  = String( $productBtn.data( 'wcwa-name' ) || '' );
+		var parentUrl   = String( $productBtn.data( 'wcwa-url' ) || '' );
+		var parentPrice = String( $productBtn.data( 'wcwa-price' ) || '' );
+		var parentSku   = String( $productBtn.data( 'wcwa-sku' ) || '' );
+		var parentId    = String( $productBtn.data( 'wcwa-id' ) || '' );
+		var template    = String( data.productTemplate || 'আসসালামু আলাইকুম, আমি এই পণ্যটি অর্ডার করতে চাচ্ছি। \n"{name} - {price}"\n{url}' );
+
+		function cleanPrice( htmlOrText ) {
+			if ( ! htmlOrText ) {
+				return '';
+			}
+			var temp = document.createElement( 'div' );
+			temp.innerHTML = String( htmlOrText );
+			var ins = temp.querySelector( 'ins' );
+			var target = ins || temp;
+			var text = target.textContent || target.innerText || '';
+			return text.replace( /\s+/g, ' ' ).trim();
+		}
 
 		function getVariationLabel( key, val ) {
 			// 1. Try to read human-readable label from the selected option in the variation form
@@ -70,26 +85,45 @@
 			}
 		}
 
-		function buildProductMessage( variationSummary ) {
+		function buildProductMessage( variationSummary, variationData ) {
 			var displayName = parentName;
 			if ( variationSummary ) {
 				displayName += ' (' + variationSummary + ')';
 			}
 
+			var price = parentPrice;
+			var sku   = parentSku;
+			var id    = parentId;
+
+			if ( variationData ) {
+				if ( variationData.price !== undefined && variationData.price !== '' ) {
+					price = variationData.price;
+				}
+				if ( variationData.sku !== undefined && variationData.sku !== '' ) {
+					sku = variationData.sku;
+				}
+				if ( variationData.id !== undefined && variationData.id !== '' ) {
+					id = variationData.id;
+				}
+			}
+
 			return template
 				.replace( /\{name\}/g, displayName )
-				.replace( /\{url\}/g, parentUrl );
+				.replace( /\{url\}/g, parentUrl )
+				.replace( /\{price\}/g, price )
+				.replace( /\{sku\}/g, sku )
+				.replace( /\{id\}/g, id );
 		}
 
-		function applyProductLink( variationSummary ) {
-			$productBtn.attr( 'href', buildWaLink( buildProductMessage( variationSummary ) ) );
+		function applyProductLink( variationSummary, variationData ) {
+			$productBtn.attr( 'href', buildWaLink( buildProductMessage( variationSummary, variationData ) ) );
 		}
 
-		applyProductLink( null );
+		applyProductLink( null, null );
 
 		$( document ).on( 'found_variation.wcwa', 'form.variations_form', function ( event, variation ) {
 			if ( ! variation || ! variation.attributes ) {
-				applyProductLink( null );
+				applyProductLink( null, null );
 				return;
 			}
 
@@ -105,11 +139,24 @@
 				}
 			} );
 
-			applyProductLink( labels.length ? labels.join( ', ' ) : null );
+			var varPrice = '';
+			if ( variation.price_html ) {
+				varPrice = cleanPrice( variation.price_html );
+			} else if ( variation.display_price !== undefined ) {
+				varPrice = cleanPrice( variation.display_price );
+			}
+
+			var variationData = {
+				price: varPrice || parentPrice,
+				sku:   ( variation.sku && String( variation.sku ).trim() ) ? String( variation.sku ).trim() : parentSku,
+				id:    variation.variation_id ? String( variation.variation_id ) : parentId
+			};
+
+			applyProductLink( labels.length ? labels.join( ', ' ) : null, variationData );
 		} );
 
 		$( document ).on( 'reset_data.wcwa', 'form.variations_form', function () {
-			applyProductLink( null );
+			applyProductLink( null, null );
 		} );
 	}
 

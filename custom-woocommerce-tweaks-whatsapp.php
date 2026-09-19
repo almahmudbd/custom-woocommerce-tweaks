@@ -27,7 +27,7 @@ if ( ! defined( 'CWT_WA_PRODUCT_TEXT' ) ) {
 
 if ( ! defined( 'CWT_WA_PRODUCT_TEMPLATE' ) ) {
 	// Placeholders: {name}, {url}, {price}, {sku}, {id}
-	define( 'CWT_WA_PRODUCT_TEMPLATE', "আসসালামু আলাইকুম, আমি এই পণ্যটি অর্ডার করতে চাচ্ছি। \n\"{name}\"\n{url}" );
+	define( 'CWT_WA_PRODUCT_TEMPLATE', "আসসালামু আলাইকুম, আমি এই পণ্যটি অর্ডার করতে চাচ্ছি। \n\"{name} - {price}\"\n{url}" );
 }
 
 // 2. Checkout Page Button (Right Half, Above Mini-Cart)
@@ -164,19 +164,40 @@ if ( ! class_exists( 'CWT_WhatsApp' ) ) {
 
 			$product_name = $product->get_name();
 			$product_url  = (string) get_permalink( $product->get_id() );
+			$product_id   = (string) $product->get_id();
+			$product_sku  = (string) $product->get_sku();
 			$label        = CWT_WA_PRODUCT_TEXT;
+
+			$product_price = '';
+			if ( $product->is_type( 'variable' ) ) {
+				$price_html    = $product->get_price_html();
+				$product_price = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( wp_strip_all_tags( $price_html ), ENT_QUOTES, 'UTF-8' ) ) );
+			} else {
+				$raw_price = $product->get_price();
+				if ( '' !== $raw_price && null !== $raw_price ) {
+					$price_display = function_exists( 'wc_get_price_to_display' ) ? wc_get_price_to_display( $product ) : $raw_price;
+					$formatted     = function_exists( 'wc_price' ) ? wc_price( $price_display ) : $price_display;
+					$product_price = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( wp_strip_all_tags( $formatted ), ENT_QUOTES, 'UTF-8' ) ) );
+				} else {
+					$price_html    = $product->get_price_html();
+					$product_price = trim( preg_replace( '/\s+/u', ' ', html_entity_decode( wp_strip_all_tags( $price_html ), ENT_QUOTES, 'UTF-8' ) ) );
+				}
+			}
 
 			$initial_msg = strtr(
 				CWT_WA_PRODUCT_TEMPLATE,
 				array(
-					'{name}' => $product_name,
-					'{url}'  => $product_url,
+					'{name}'  => $product_name,
+					'{url}'   => $product_url,
+					'{price}' => $product_price,
+					'{sku}'   => $product_sku,
+					'{id}'    => $product_id,
 				)
 			);
 			$initial_url = self::build_url( $initial_msg );
 
 			echo '<div class="wcwa-product-wrap">';
-			echo '<a id="wcwa-product-button" class="wcwa-button wcwa-button--product" href="' . esc_url( $initial_url ) . '" target="_blank" rel="noopener noreferrer" style="display:inline-flex;width:auto;max-width:max-content;" data-wcwa-name="' . esc_attr( $product_name ) . '" data-wcwa-url="' . esc_url( $product_url ) . '">';
+			echo '<a id="wcwa-product-button" class="wcwa-button wcwa-button--product" href="' . esc_url( $initial_url ) . '" target="_blank" rel="noopener noreferrer" style="display:inline-flex;width:auto;max-width:max-content;" data-wcwa-name="' . esc_attr( $product_name ) . '" data-wcwa-url="' . esc_url( $product_url ) . '" data-wcwa-price="' . esc_attr( $product_price ) . '" data-wcwa-sku="' . esc_attr( $product_sku ) . '" data-wcwa-id="' . esc_attr( $product_id ) . '">';
 			echo self::icon_svg(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo '<span class="wcwa-button__label">' . esc_html( $label ) . '</span>';
 			echo '</a>';
@@ -254,7 +275,7 @@ if ( ! class_exists( 'CWT_WhatsApp' ) ) {
 				return;
 			}
 
-			$version = '3.4';
+			$version = '3.5';
 
 			wp_enqueue_style(
 				'cwt-whatsapp-frontend',

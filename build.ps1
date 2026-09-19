@@ -43,7 +43,7 @@ if (-not $OutputDir) {
 $ErrorActionPreference = 'Stop'
 
 # Capture this script's filename so we never zip ourselves up.
-$ScriptName = if ($PSCommandPath) { Split-Path -Leaf $PSCommandPath } else { 'build-zip.ps1' }
+$ScriptName = if ($PSCommandPath) { Split-Path -Leaf $PSCommandPath } else { 'build.ps1' }
 
 # Anything in here is treated as dev/agent scratch and must NOT ship.
 $ExcludeDirs = @(
@@ -56,7 +56,9 @@ $ExcludeFiles = @(
     '.mcp.json', '.mcp.json.bak',
     'MEMORY.md', 'GEMINI.md',
     "$PluginSlug.zip",
-    $ScriptName
+    $ScriptName,
+    'build.ps1',
+    'build-zip.ps1'
 )
 
 $OutputZip = Join-Path $OutputDir "$PluginSlug.zip"
@@ -84,26 +86,52 @@ try {
         throw "Staged plugin folder is missing $PluginSlug.php -- refusing to zip."
     }
 
-    # 3. Build the zip. includeBaseDirectory:$true wraps the staged contents
-    #    in a top-level folder named after the staging directory's last
-    #    component -- which is $PluginSlug. This is the layout WordPress
-    #    expects when uploading a plugin zip.
+    # 3. Build the zip with standard forward slashes (/) for cross-platform WordPress compatibility.
+    #    Windows [ZipFile]::CreateFromDirectory creates entries with backslashes (\),
+    #    which causes WordPress on Linux servers to fail with "No valid plugins were found".
     if (Test-Path -LiteralPath $OutputZip) {
         Remove-Item -LiteralPath $OutputZip -Force
     }
+
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [System.IO.Compression.ZipFile]::CreateFromDirectory(
-        $Staging,
-        $OutputZip,
-        [System.IO.Compression.CompressionLevel]::Optimal,
-        $true
-    )
+
+    $zipStream = [System.IO.File]::Open($OutputZip, [System.IO.FileMode]::Create)
+    $archive   = New-Object System.IO.Compression.ZipArchive($zipStream, [System.IO.Compression.ZipArchiveMode]::Create)
+
+    try {
+        # Ensure the root plugin directory entry exists
+        [void]$archive.CreateEntry("$PluginSlug/")
+
+        Get-ChildItem -LiteralPath $Staging -Recurse | ForEach-Object {
+            # Relative path from $TempRoot with forward slashes
+            $relativePath = $_.FullName.Substring($TempRoot.Length + 1).Replace('\', '/')
+            if ($_.PSIsContainer) {
+                [void]$archive.CreateEntry($relativePath + '/')
+            } else {
+                [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $archive,
+                    $_.FullName,
+                    $relativePath,
+                    [System.IO.Compression.CompressionLevel]::Optimal
+                )
+            }
+        }
+    }
+    finally {
+        $archive.Dispose()
+        $zipStream.Dispose()
+    }
 
     $sizeKb = [math]::Round((Get-Item -LiteralPath $OutputZip).Length / 1KB, 1)
     Write-Host "Built: $OutputZip ($sizeKb KB)" -ForegroundColor Green
 }
 finally {
     if (Test-Path -LiteralPath $TempRoot) {
-        Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        try {
+            Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        } catch {
+            # Ignore transient temp folder cleanup issues
+        }
     }
 }
