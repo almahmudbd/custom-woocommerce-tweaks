@@ -164,7 +164,9 @@ add_action('template_redirect', 'redirect_cart_page_to_checkout');
 function redirect_cart_page_to_checkout()
 {
     if (get_option('disable_cart_page', 'no') === 'yes') {
-        if (is_cart() && ! is_admin()) {
+        // Empty checkout redirects back to cart; never send it into a loop.
+        if (is_cart() && ! is_admin() && ! is_checkout() && ! is_wc_endpoint_url()
+            && WC()->cart && ! WC()->cart->is_empty()) {
             wp_safe_redirect(wc_get_checkout_url());
             exit;
         }
